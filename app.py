@@ -1,4 +1,5 @@
 import streamlit as st
+import os
 import swisseph as swe
 import pandas as pd
 import matplotlib.pyplot as plt
@@ -264,6 +265,69 @@ def offline_astrology_answer(question, data):
     return body + disclaimer
 
 
+
+def gemini_astrology_answer(question, data, history):
+    """Generate an educational Hindi explanation using Gemini and computed chart facts."""
+    try:
+        from google import genai
+    except ImportError as exc:
+        raise RuntimeError("Gemini SDK उपलब्ध नहीं है। requirements.txt में google-genai जोड़कर ऐप रीबूट करें।") from exc
+
+    try:
+        api_key = st.secrets["GEMINI_API_KEY"]
+    except Exception:
+        api_key = os.getenv("GEMINI_API_KEY", "")
+
+    if not api_key:
+        raise RuntimeError("GEMINI_API_KEY नहीं मिली। Streamlit App Settings → Secrets में key सेट करें।")
+
+    # Share only chart calculation facts needed for the answer; omit name, exact birth date and place.
+    planet_lines = []
+    asc_sign = sign_name(data["asc"])
+    for row in data["rows"]:
+        planet_lines.append(
+            f"{row['ग्रह']}: राशि {row['राशि']}, अंश {row['अंश']}, "
+            f"नक्षत्र {row['नक्षत्र']}, पाद {row['पाद']}"
+        )
+    chart_context = (
+        f"लग्न राशि: {asc_sign}\n"
+        f"चंद्र राशि: {sign_name(data['longitudes']['चंद्र'])}\n"
+        f"जन्म नक्षत्र: {nakshatra_info(data['longitudes']['चंद्र'])[0]}\n"
+        "ग्रह स्थिति:\n" + "\n".join(planet_lines)
+    )
+
+    system_instruction = (
+        "आप HK Vedic Astrology Engine के हिंदी शैक्षिक सहायक हैं। "
+        "उत्तर सरल, सम्मानजनक हिंदी में दें। ज्योतिष को पारंपरिक/सांस्कृतिक व्याख्या के रूप में रखें, "
+        "वैज्ञानिक रूप से प्रमाणित तथ्य या निश्चित भविष्यवाणी न बताएं। "
+        "किसी घटना, विवाह की उम्र/तारीख, धन, स्वास्थ्य, परीक्षा या करियर सफलता की गारंटी न दें। "
+        "उपयोगकर्ता किशोर हो सकता है: संबंधों पर बात करते समय उम्र-उपयुक्त, सम्मान, सहमति, "
+        "सीमाओं और पढ़ाई/व्यक्तिगत विकास पर जोर दें; विवाह या यौन विषयों को प्रोत्साहित न करें। "
+        "स्वास्थ्य, कानूनी, वित्तीय या शिक्षा के बड़े निर्णय केवल ज्योतिष के आधार पर लेने को न कहें। "
+        "दिए गए चार्ट डेटा से बाहर ग्रह-स्थिति या जन्म विवरण न गढ़ें। "
+        "यदि डेटा पर्याप्त न हो तो स्पष्ट कहें। उत्तर के अंत में संक्षेप में याद दिलाएं कि "
+        "यह पारंपरिक ज्योतिषीय व्याख्या है, निश्चित परिणाम नहीं।"
+    )
+
+    client = genai.Client(api_key=api_key)
+    contents = [
+        {"role": "user", "parts": [{"text": system_instruction + "\n\nकुंडली डेटा:\n" + chart_context}]}
+    ]
+    for item in history[-8:]:
+        role = "model" if item.get("role") == "assistant" else "user"
+        contents.append({"role": role, "parts": [{"text": item.get("content", "")}]})
+    contents.append({"role": "user", "parts": [{"text": question}]})
+
+    response = client.models.generate_content(
+        model="gemini-3.8-flash",
+        contents=contents,
+    )
+    answer = (getattr(response, "text", None) or "").strip()
+    if not answer:
+        raise RuntimeError("Gemini से खाली उत्तर मिला। कृपया प्रश्न दोबारा पूछें।")
+    return answer
+
+
 def build_pdf_bytes(report_text):
     """Create a Hindi-capable PDF when the Devanagari font can be fetched."""
     try:
@@ -400,7 +464,7 @@ if "calc_v3" in st.session_state:
     st.subheader("जन्म कुंडली सारांश")
     c1,c2,c3=st.columns(3); c1.metric("लग्न राशि",sign_name(data["asc"])); c2.metric("चंद्र राशि",sign_name(data["longitudes"]["चंद्र"])); c3.metric("जन्म नक्षत्र",nakshatra_info(data["longitudes"]["चंद्र"])[0])
     st.write(f"**जन्म विवरण:** {data['birth'].strftime('%d-%m-%Y %H:%M %Z')} · {data['place']}")
-    tabs=st.tabs(["ग्रह स्थिति","D1","D9","D7","D10","D12","विंशोत्तरी दशा","हिंदी विश्लेषण","ऑफलाइन ज्योतिष सहायक","PDF रिपोर्ट","Voice Assistant"])
+    tabs=st.tabs(["ग्रह स्थिति","D1","D9","D7","D10","D12","विंशोत्तरी दशा","हिंदी विश्लेषण","ऑफलाइन ज्योतिष सहायक","Gemini AI सहायक","PDF रिपोर्ट","Voice Assistant"])
     with tabs[0]:
         st.dataframe(pd.DataFrame(data["rows"]),use_container_width=True,hide_index=True)
         st.download_button("ग्रह स्थिति CSV डाउनलोड",pd.DataFrame(data["rows"]).to_csv(index=False).encode("utf-8-sig"),"hk_graha_positions_v2.csv","text/csv")
@@ -447,6 +511,38 @@ if "calc_v3" in st.session_state:
             voice_read_button(st.session_state["hk_v4_answer"], "hk_chat_answer")
         st.caption("उपलब्ध विषय: लग्न, राशि, नक्षत्र, संबंध, सप्तम भाव, शिक्षा, करियर और दशा।")
     with tabs[9]:
+        st.subheader("✨ Gemini Generative AI ज्योतिष सहायक")
+        st.info("यह सुविधा Gemini API से उत्तर बनाती है। API Key केवल Streamlit Secrets में रखें; GitHub या चैट में साझा न करें।")
+        if "hk_v5_chat" not in st.session_state:
+            st.session_state["hk_v5_chat"] = []
+        chat_col1, chat_col2 = st.columns([4, 1])
+        with chat_col1:
+            st.caption("प्रश्न कुंडली के उपलब्ध गणना-डेटा के आधार पर समझाए जाएंगे।")
+        with chat_col2:
+            if st.button("चैट साफ़ करें", key="hk_v5_clear"):
+                st.session_state["hk_v5_chat"] = []
+                st.rerun()
+        for message in st.session_state["hk_v5_chat"]:
+            with st.chat_message(message["role"]):
+                st.markdown(message["content"])
+        user_question = st.chat_input("अपना प्रश्न हिंदी में लिखें…", key="hk_v5_chat_input")
+        if user_question:
+            st.session_state["hk_v5_chat"].append({"role": "user", "content": user_question})
+            with st.chat_message("user"):
+                st.markdown(user_question)
+            with st.chat_message("assistant"):
+                with st.spinner("Gemini उत्तर तैयार कर रहा है…"):
+                    try:
+                        answer = gemini_astrology_answer(
+                            user_question, data,
+                            [m for m in st.session_state["hk_v5_chat"][:-1]]
+                        )
+                        st.markdown(answer)
+                        st.session_state["hk_v5_chat"].append({"role": "assistant", "content": answer})
+                    except Exception as exc:
+                        st.error(f"Gemini से उत्तर नहीं मिल पाया: {exc}")
+                        st.caption("API quota, इंटरनेट या Secrets सेटिंग जाँचें। API Key को किसी के साथ साझा न करें।")
+    with tabs[10]:
         st.subheader("📄 PDF कुंडली रिपोर्ट")
         st.write("इस रिपोर्ट में ग्रह-स्थिति और V4 हिंदी विश्लेषण शामिल हैं।")
         pdf_report = report + "\n\n## ग्रह स्थिति\n" + pd.DataFrame(data["rows"]).to_string(index=False)
@@ -459,7 +555,7 @@ if "calc_v3" in st.session_state:
         if st.session_state.get("hk_v4_pdf"):
             st.download_button("PDF डाउनलोड करें", st.session_state["hk_v4_pdf"], "HK_Vedic_Kundli_Report_V4.pdf", "application/pdf")
         st.download_button("वैकल्पिक Markdown रिपोर्ट डाउनलोड करें", pdf_report.encode("utf-8"), "HK_Vedic_Kundli_Report_V4.md", "text/markdown")
-    with tabs[10]:
+    with tabs[11]:
         st.subheader("🔊 हिंदी Voice Assistant")
         st.write("यह सुविधा आपके ब्राउज़र की built-in आवाज़ से रिपोर्ट पढ़ती है। माइक्रोफ़ोन से बोलकर प्रश्न पहचानना इस API-free संस्करण में शामिल नहीं है।")
         voice_read_button(report, "hk_full_report")
