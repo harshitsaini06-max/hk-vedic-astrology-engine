@@ -1,1 +1,6 @@
-This project uses pyswisseph, which is distributed under AGPL-3.0. Review the dependency license and Swiss Ephemeris licensing terms before redistributing, modifying, or using this app commercially.
+LICENSE NOTICE
+
+This project depends on pyswisseph / Swiss Ephemeris. Review the applicable Swiss Ephemeris
+license terms (including AGPL/commercial licensing conditions) before public or commercial
+distribution. The application code in this package is provided as a starter implementation;
+no legal advice is given.

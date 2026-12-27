@@ -2,11 +2,13 @@ import streamlit as st
 import swisseph as swe
 import pandas as pd
 import matplotlib.pyplot as plt
+import streamlit.components.v1 as components
+from io import BytesIO
 from matplotlib.patches import Polygon
 from datetime import datetime, timedelta, timezone
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
-st.set_page_config(page_title="HK Vedic Astrology Engine V3", page_icon="🪐", layout="wide")
+st.set_page_config(page_title="HK Vedic Astrology Engine V4", page_icon="🪐", layout="wide")
 
 SIGNS = ["मेष", "वृषभ", "मिथुन", "कर्क", "सिंह", "कन्या", "तुला", "वृश्चिक", "धनु", "मकर", "कुंभ", "मीन"]
 NAKSHATRAS = ["अश्विनी", "भरणी", "कृत्तिका", "रोहिणी", "मृगशिरा", "आर्द्रा", "पुनर्वसु", "पुष्य", "आश्लेषा", "मघा", "पूर्वा फाल्गुनी", "उत्तरा फाल्गुनी", "हस्त", "चित्रा", "स्वाती", "विशाखा", "अनुराधा", "ज्येष्ठा", "मूल", "पूर्वाषाढ़ा", "उत्तराषाढ़ा", "श्रवण", "धनिष्ठा", "शतभिषा", "पूर्वाभाद्रपद", "उत्तराभाद्रपद", "रेवती"]
@@ -185,6 +187,160 @@ def build_hindi_analysis(data):
     return "\n".join(lines)
 
 
+
+def offline_astrology_answer(question, data):
+    """Deterministic educational Q&A; deliberately not presented as generative AI."""
+    q = (question or "").strip().lower()
+    asc = sign_name(data["asc"])
+    moon = sign_name(data["longitudes"]["चंद्र"])
+    nak = nakshatra_info(data["longitudes"]["चंद्र"])[0]
+    planet_houses = {}
+    for pname, plon in data["longitudes"].items():
+        house = (int(norm360(plon) // 30) - int(norm360(data["asc"]) // 30)) % 12 + 1
+        planet_houses[pname] = house
+
+    def planets_in(house):
+        names = [p for p, h in planet_houses.items() if h == house]
+        return ", ".join(names) if names else "इस गणना में कोई सूचीबद्ध ग्रह नहीं"
+
+    disclaimer = (
+        "\n\nयह उत्तर उपलब्ध कुंडली-गणना और पारंपरिक ज्योतिषीय शब्दावली पर आधारित "
+        "नियम-आधारित जानकारी है—यह भविष्यवाणी, निश्चित परिणाम या पेशेवर सलाह नहीं है।"
+    )
+
+    if any(k in q for k in ["प्रेम", "लव", "love", "relationship", "रिश्ता"]):
+        body = (
+            f"सप्तम भाव (साझेदारी) में: {planets_in(7)}। "
+            f"पंचम भाव (रचनात्मकता और अभिव्यक्ति) में: {planets_in(5)}। "
+            "परंपरागत ज्योतिष में इन भावों को संबंधों के विषय समझने के लिए देखा जाता है। "
+            "सम्मान, स्पष्ट संवाद, सहमति और व्यक्तिगत सीमाएँ वास्तविक संबंधों के लिए अधिक महत्वपूर्ण हैं।"
+        )
+    elif any(k in q for k in ["विवाह", "शादी", "marriage", "दांपत्य"]):
+        body = (
+            f"सप्तम भाव में: {planets_in(7)}। शुक्र की स्थिति: "
+            f"{sign_name(data['longitudes']['शुक्र'])} राशि, {planet_houses['शुक्र']}वाँ भाव। "
+            "परंपरागत ज्योतिष में विवाह-विषयक अध्ययन के लिए सप्तम भाव, उसका स्वामी, शुक्र "
+            "और दशा को साथ देखा जाता है। यह मॉड्यूल विवाह की उम्र या तारीख तय नहीं करता। "
+            "विवाह वयस्कता, स्वतंत्र सहमति और जीवन-परिस्थितियों से जुड़ा निर्णय है।"
+        )
+    elif any(k in q for k in ["करियर", "career", "नौकरी", "व्यवसाय", "काम"]):
+        body = (
+            f"दशम भाव (कर्म और सार्वजनिक भूमिका) में: {planets_in(10)}। "
+            f"बुध: {sign_name(data['longitudes']['बुध'])} राशि, {planet_houses['बुध']}वाँ भाव। "
+            "पारंपरिक व्याख्या में दशम भाव और बुध को काम, कौशल तथा संवाद के संदर्भ में देखा जाता है। "
+            "वास्तविक करियर निर्णय रुचि, पढ़ाई, कौशल और अवसरों के आधार पर लें।"
+        )
+    elif any(k in q for k in ["शिक्षा", "पढ़ाई", "study", "education", "परीक्षा"]):
+        body = (
+            f"चतुर्थ भाव (शिक्षा का आधार) में: {planets_in(4)}। "
+            f"पंचम भाव (अध्ययन और अभिव्यक्ति) में: {planets_in(5)}। "
+            f"बुध {sign_name(data['longitudes']['बुध'])} राशि में है। "
+            "ज्योतिषीय परंपरा में इन संकेतों पर विचार किया जाता है; पढ़ाई में नियमित अभ्यास, "
+            "अच्छी योजना और शिक्षक से मदद सबसे उपयोगी व्यावहारिक साधन हैं।"
+        )
+    elif any(k in q for k in ["दशा", "महादशा", "अंतर्दशा", "dasha"]):
+        if data.get("md"):
+            current = data["md"][0]
+            body = (
+                f"जन्म के समय गणना की गई महादशा: {current['महादशा']}। "
+                f"दिखाई गई अवधि लगभग {current['अवधि (वर्ष)']:.2f} वर्ष है। "
+                "यह जन्म-समय से शुरू होने वाली गणना का सार है; वर्तमान चल रही दशा जानने के लिए "
+                "जन्म तारीख से आगे की समय-रेखा में संबंधित अवधि देखनी होगी।"
+            )
+        else:
+            body = "दशा डेटा उपलब्ध नहीं है। पहले कुंडली की गणना करें।"
+    elif any(k in q for k in ["लग्न", "चंद्र", "राशि", "नक्षत्र", "स्वभाव"]):
+        body = (
+            f"इस गणना के अनुसार लग्न {asc}, चंद्र राशि {moon} और जन्म नक्षत्र {nak} है। "
+            f"लग्न राशि के पारंपरिक विषय: {SIGN_TRAITS[asc]}। "
+            "इसे व्यक्ति के स्वभाव का निश्चित या संपूर्ण वर्णन न मानें।"
+        )
+    else:
+        body = (
+            "मैं इस ऑफलाइन संस्करण में इन विषयों पर मदद कर सकता हूँ: लग्न/राशि, नक्षत्र, "
+            "प्रेम-संबंधों की पारंपरिक व्याख्या, सप्तम भाव, शिक्षा, करियर और दशा। "
+            "उदाहरण के लिए पूछें: “मेरे दशम भाव का पारंपरिक अर्थ क्या है?”"
+        )
+    return body + disclaimer
+
+
+def build_pdf_bytes(report_text):
+    """Create a Hindi-capable PDF when the Devanagari font can be fetched."""
+    try:
+        import requests
+        from fpdf import FPDF
+        font_url = (
+            "https://raw.githubusercontent.com/google/fonts/main/ofl/"
+            "notosansdevanagari/NotoSansDevanagari%5Bwght%5D.ttf"
+        )
+        response = requests.get(font_url, timeout=15)
+        response.raise_for_status()
+        font_path = "/tmp/HK_NotoSansDevanagari.ttf"
+        with open(font_path, "wb") as f:
+            f.write(response.content)
+
+        pdf = FPDF()
+        pdf.set_auto_page_break(auto=True, margin=15)
+        pdf.add_page()
+        pdf.add_font("NotoDeva", style="", fname=font_path)
+        try:
+            pdf.set_text_shaping(use_shaping_engine=True, direction="ltr", script="Deva", language="hin")
+        except Exception:
+            pass
+        pdf.set_font("NotoDeva", size=11)
+        for line in report_text.splitlines():
+            if line.startswith("#"):
+                pdf.ln(2)
+                pdf.set_font("NotoDeva", size=14 if line.startswith("# ") else 12)
+                pdf.multi_cell(0, 8, line.lstrip("# ").strip())
+                pdf.set_font("NotoDeva", size=11)
+            elif line.strip():
+                clean = line.replace("**", "").replace("- ", "• ")
+                pdf.multi_cell(0, 7, clean)
+            else:
+                pdf.ln(3)
+        return bytes(pdf.output())
+    except Exception as exc:
+        raise RuntimeError(
+            "हिंदी PDF बनाने के लिए Devanagari font/नेटवर्क उपलब्ध नहीं हो पाया। "
+            "कृपया Markdown रिपोर्ट डाउनलोड करें या बाद में पुनः प्रयास करें।"
+        ) from exc
+
+
+def voice_read_button(text_to_read, element_id="hk_voice"):
+    """Browser-native text-to-speech; no API key or audio upload."""
+    safe_text = (text_to_read or "").replace("\\", "\\\\").replace("`", "\\`").replace("</", "<\\/")
+    html = f"""
+    <div style="font-family: sans-serif; padding: 4px 0;">
+      <button id="{element_id}_speak" style="padding:10px 16px;border-radius:8px;border:0;background:#315a9b;color:white;">
+        🔊 हिंदी में सुनें
+      </button>
+      <button id="{element_id}_stop" style="padding:10px 16px;border-radius:8px;border:1px solid #888;background:transparent;margin-left:8px;">
+        रोकें
+      </button>
+      <script>
+        const txt = `{safe_text}`;
+        const speakBtn = document.getElementById("{element_id}_speak");
+        const stopBtn = document.getElementById("{element_id}_stop");
+        speakBtn.onclick = () => {{
+          if (!('speechSynthesis' in window)) {{
+            alert('इस ब्राउज़र में Text-to-Speech उपलब्ध नहीं है।');
+            return;
+          }}
+          window.speechSynthesis.cancel();
+          const u = new SpeechSynthesisUtterance(txt);
+          u.lang = 'hi-IN';
+          u.rate = 0.92;
+          window.speechSynthesis.speak(u);
+        }};
+        stopBtn.onclick = () => window.speechSynthesis.cancel();
+      </script>
+    </div>
+    """
+    components.html(html, height=60)
+
+
+
 def chart_positions(asc_lon, longitudes, division):
     asc_sign = divisional_sign(asc_lon, division)
     houses = {i: [] for i in range(1, 13)}
@@ -210,8 +366,8 @@ def draw_north_chart(asc_sign, houses, title):
     fig.tight_layout(); return fig
 
 st.markdown("""<style>.block-container{padding-top:1.3rem;max-width:1250px}.hero{padding:1.1rem;border-radius:16px;background:linear-gradient(120deg,#101a35,#263e69);color:white}</style>""", unsafe_allow_html=True)
-st.markdown('<div class="hero"><h1>🪐 HK Vedic Astrology Engine</h1><p>Version 3 · D1 · D9 · D7 · D10 · D12 · Vimshottari Dasha · हिंदी विश्लेषण</p></div>', unsafe_allow_html=True)
-st.caption("गणना-आधारित अध्ययन उपकरण · परिणामों को विश्वसनीय पंचांग/विशेषज्ञ से सत्यापित करें")
+st.markdown('<div class="hero"><h1>🪐 HK Vedic Astrology Engine</h1><p>Version 4 · D1 · D9 · D7 · D10 · D12 · दशा · Offline Hindi Assistant · PDF · Voice</p></div>', unsafe_allow_html=True)
+st.caption("गणना-आधारित अध्ययन उपकरण · Offline assistant · परिणामों को विश्वसनीय पंचांग/विशेषज्ञ से सत्यापित करें")
 
 with st.sidebar:
     st.header("जन्म विवरण")
@@ -244,7 +400,7 @@ if "calc_v3" in st.session_state:
     st.subheader("जन्म कुंडली सारांश")
     c1,c2,c3=st.columns(3); c1.metric("लग्न राशि",sign_name(data["asc"])); c2.metric("चंद्र राशि",sign_name(data["longitudes"]["चंद्र"])); c3.metric("जन्म नक्षत्र",nakshatra_info(data["longitudes"]["चंद्र"])[0])
     st.write(f"**जन्म विवरण:** {data['birth'].strftime('%d-%m-%Y %H:%M %Z')} · {data['place']}")
-    tabs=st.tabs(["ग्रह स्थिति","D1","D9","D7","D10","D12","विंशोत्तरी दशा","हिंदी विश्लेषण"])
+    tabs=st.tabs(["ग्रह स्थिति","D1","D9","D7","D10","D12","विंशोत्तरी दशा","हिंदी विश्लेषण","ऑफलाइन ज्योतिष सहायक","PDF रिपोर्ट","Voice Assistant"])
     with tabs[0]:
         st.dataframe(pd.DataFrame(data["rows"]),use_container_width=True,hide_index=True)
         st.download_button("ग्रह स्थिति CSV डाउनलोड",pd.DataFrame(data["rows"]).to_csv(index=False).encode("utf-8-sig"),"hk_graha_positions_v2.csv","text/csv")
@@ -276,7 +432,37 @@ if "calc_v3" in st.session_state:
         st.info("यह संस्करण कुंडली के गणना किए गए तथ्यों पर आधारित नियम-आधारित हिंदी व्याख्या देता है। यह बाहरी जनरेटिव AI सेवा नहीं है और API key की जरूरत नहीं है।")
         report = build_hindi_analysis(data)
         st.markdown(report)
-        st.download_button("हिंदी विश्लेषण डाउनलोड करें", report.encode("utf-8"), "hk_hindi_kundli_analysis_v3.md", "text/markdown", use_container_width=True)
+        st.download_button("हिंदी विश्लेषण डाउनलोड करें", report.encode("utf-8"), "hk_hindi_kundli_analysis_v4.md", "text/markdown", use_container_width=True)
+    with tabs[8]:
+        st.subheader("💬 ऑफलाइन हिंदी ज्योतिष सहायक")
+        st.info("यह API Key के बिना चलने वाला नियम-आधारित सहायक है; यह ChatGPT जैसा जनरेटिव AI नहीं है।")
+        question = st.text_input("अपना प्रश्न लिखें", placeholder="उदाहरण: मेरे दशम भाव का पारंपरिक अर्थ क्या है?")
+        if st.button("उत्तर देखें", key="offline_assistant_ask"):
+            if question.strip():
+                st.session_state["hk_v4_answer"] = offline_astrology_answer(question, data)
+            else:
+                st.warning("पहले अपना प्रश्न लिखें।")
+        if st.session_state.get("hk_v4_answer"):
+            st.markdown(st.session_state["hk_v4_answer"])
+            voice_read_button(st.session_state["hk_v4_answer"], "hk_chat_answer")
+        st.caption("उपलब्ध विषय: लग्न, राशि, नक्षत्र, संबंध, सप्तम भाव, शिक्षा, करियर और दशा।")
+    with tabs[9]:
+        st.subheader("📄 PDF कुंडली रिपोर्ट")
+        st.write("इस रिपोर्ट में ग्रह-स्थिति और V4 हिंदी विश्लेषण शामिल हैं।")
+        pdf_report = report + "\n\n## ग्रह स्थिति\n" + pd.DataFrame(data["rows"]).to_string(index=False)
+        if st.button("PDF तैयार करें", key="make_hk_pdf"):
+            try:
+                st.session_state["hk_v4_pdf"] = build_pdf_bytes(pdf_report)
+                st.success("PDF तैयार है।")
+            except Exception as e:
+                st.error(str(e))
+        if st.session_state.get("hk_v4_pdf"):
+            st.download_button("PDF डाउनलोड करें", st.session_state["hk_v4_pdf"], "HK_Vedic_Kundli_Report_V4.pdf", "application/pdf")
+        st.download_button("वैकल्पिक Markdown रिपोर्ट डाउनलोड करें", pdf_report.encode("utf-8"), "HK_Vedic_Kundli_Report_V4.md", "text/markdown")
+    with tabs[10]:
+        st.subheader("🔊 हिंदी Voice Assistant")
+        st.write("यह सुविधा आपके ब्राउज़र की built-in आवाज़ से रिपोर्ट पढ़ती है। माइक्रोफ़ोन से बोलकर प्रश्न पहचानना इस API-free संस्करण में शामिल नहीं है।")
+        voice_read_button(report, "hk_full_report")
     st.divider(); st.caption("यह शैक्षिक/अनुसंधान उपकरण है। ज्योतिष पारंपरिक मान्यता है, वैज्ञानिक रूप से प्रमाणित भविष्यवाणी नहीं। इसे निश्चित जीवन-निर्णयों का आधार न बनाएँ।")
 else:
     st.markdown("### शुरुआत कैसे करें")
