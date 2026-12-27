@@ -1,260 +1,204 @@
 import streamlit as st
 import swisseph as swe
 import pandas as pd
+import matplotlib.pyplot as plt
+from matplotlib.patches import Polygon
 from datetime import datetime, timedelta, timezone
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
-import math
 
-st.set_page_config(page_title="HK Vedic Astrology Engine", page_icon="🪐", layout="wide")
+st.set_page_config(page_title="HK Vedic Astrology Engine V2", page_icon="🪐", layout="wide")
 
-SIGNS = ["मेष", "वृषभ", "मिथुन", "कर्क", "सिंह", "कन्या",
-         "तुला", "वृश्चिक", "धनु", "मकर", "कुंभ", "मीन"]
-NAKSHATRAS = [
-    "अश्विनी", "भरणी", "कृत्तिका", "रोहिणी", "मृगशिरा", "आर्द्रा",
-    "पुनर्वसु", "पुष्य", "आश्लेषा", "मघा", "पूर्वा फाल्गुनी", "उत्तरा फाल्गुनी",
-    "हस्त", "चित्रा", "स्वाती", "विशाखा", "अनुराधा", "ज्येष्ठा",
-    "मूल", "पूर्वाषाढ़ा", "उत्तराषाढ़ा", "श्रवण", "धनिष्ठा", "शतभिषा",
-    "पूर्वाभाद्रपद", "उत्तराभाद्रपद", "रेवती"
-]
-PLANETS = [
-    ("सूर्य", swe.SUN), ("चंद्र", swe.MOON), ("मंगल", swe.MARS),
-    ("बुध", swe.MERCURY), ("गुरु", swe.JUPITER), ("शुक्र", swe.VENUS),
-    ("शनि", swe.SATURN), ("राहु (True)", swe.TRUE_NODE)
-]
+SIGNS = ["मेष", "वृषभ", "मिथुन", "कर्क", "सिंह", "कन्या", "तुला", "वृश्चिक", "धनु", "मकर", "कुंभ", "मीन"]
+NAKSHATRAS = ["अश्विनी", "भरणी", "कृत्तिका", "रोहिणी", "मृगशिरा", "आर्द्रा", "पुनर्वसु", "पुष्य", "आश्लेषा", "मघा", "पूर्वा फाल्गुनी", "उत्तरा फाल्गुनी", "हस्त", "चित्रा", "स्वाती", "विशाखा", "अनुराधा", "ज्येष्ठा", "मूल", "पूर्वाषाढ़ा", "उत्तराषाढ़ा", "श्रवण", "धनिष्ठा", "शतभिषा", "पूर्वाभाद्रपद", "उत्तराभाद्रपद", "रेवती"]
+PLANETS = [("सूर्य", swe.SUN), ("चंद्र", swe.MOON), ("मंगल", swe.MARS), ("बुध", swe.MERCURY), ("गुरु", swe.JUPITER), ("शुक्र", swe.VENUS), ("शनि", swe.SATURN), ("राहु (True)", swe.TRUE_NODE)]
 DASHA_LORDS = ["केतु", "शुक्र", "सूर्य", "चंद्र", "मंगल", "राहु", "गुरु", "शनि", "बुध"]
-DASHA_YEARS = {"केतु": 7, "शुक्र": 20, "सूर्य": 6, "चंद्र": 10, "मंगल": 7,
-               "राहु": 18, "गुरु": 16, "शनि": 19, "बुध": 17}
+DASHA_YEARS = {"केतु": 7, "शुक्र": 20, "सूर्य": 6, "चंद्र": 10, "मंगल": 7, "राहु": 18, "गुरु": 16, "शनि": 19, "बुध": 17}
 NAK_LEN = 360.0 / 27.0
+DAYS_PER_YEAR = 365.2425
 
-def norm360(x):
-    return x % 360.0
 
-def sign_name(lon):
-    return SIGNS[int(norm360(lon) // 30)]
+def norm360(x): return x % 360.0
 
-def deg_in_sign(lon):
-    return norm360(lon) % 30.0
+def sign_name(lon): return SIGNS[int(norm360(lon) // 30)]
+
+def deg_in_sign(lon): return norm360(lon) % 30.0
 
 def dms(value):
-    d = int(value)
-    m_float = (value - d) * 60
-    m = int(m_float)
-    s = (m_float - m) * 60
-    return f"{d:02d}° {m:02d}' {s:04.1f}\""
+    d = int(value); mf = (value - d) * 60; m = int(mf); sec = (mf - m) * 60
+    return f"{d:02d}° {m:02d}' {sec:04.1f}\""
 
 def nakshatra_info(lon):
-    x = norm360(lon)
-    idx = min(26, int(x / NAK_LEN))
-    within = x - idx * NAK_LEN
+    x = norm360(lon); idx = min(26, int(x / NAK_LEN)); within = x - idx * NAK_LEN
     pada = min(4, int(within / (NAK_LEN / 4)) + 1)
     return NAKSHATRAS[idx], pada, idx, within / NAK_LEN
 
-def navamsa_sign(lon):
-    x = norm360(lon)
-    rashi = int(x // 30)
-    part = int((x % 30) // (30 / 9))
-    # Movable: same sign; fixed: 9th from it; dual: 5th from it.
-    modality = rashi % 3  # 0 movable, 1 fixed, 2 dual
-    if modality == 0:
-        start = rashi
-    elif modality == 1:
-        start = (rashi + 8) % 12
-    else:
-        start = (rashi + 4) % 12
+def divisional_sign(lon, division):
+    """Parashari sign mapping for D1, D7, D9, D10 and D12."""
+    rashi = int(norm360(lon) // 30)
+    part = min(division - 1, int((norm360(lon) % 30) / (30 / division)))
+    if division == 1: start = rashi
+    elif division == 9:
+        modality = rashi % 3
+        start = rashi if modality == 0 else (rashi + 8) % 12 if modality == 1 else (rashi + 4) % 12
+    elif division == 7:
+        start = rashi if rashi % 2 == 0 else (rashi + 6) % 12
+    elif division == 10:
+        start = rashi if rashi % 2 == 0 else (rashi + 8) % 12
+    elif division == 12: start = rashi
+    else: raise ValueError("Unsupported divisional chart")
     return (start + part) % 12
 
 def get_positions(jd_ut):
     swe.set_sid_mode(swe.SIDM_LAHIRI)
     flags = swe.FLG_MOSEPH | swe.FLG_SIDEREAL | swe.FLG_SPEED
-    out = []
-    longitudes = {}
+    out, longs = [], {}
     for name, body in PLANETS:
-        xx, retflags = swe.calc_ut(jd_ut, body, flags)
-        lon = norm360(xx[0])
-        longitudes[name] = lon
+        xx, _ = swe.calc_ut(jd_ut, body, flags); lon = norm360(xx[0]); longs[name] = lon
         nak, pada, _, _ = nakshatra_info(lon)
-        out.append({
-            "ग्रह": name,
-            "राशि": sign_name(lon),
-            "अंश": dms(deg_in_sign(lon)),
-            "निरयन देशांतर°": round(lon, 6),
-            "नक्षत्र": nak,
-            "पाद": pada,
-            "गति°/दिन": round(xx[3], 6),
-            "वक्री": "हाँ" if xx[3] < 0 else "नहीं"
-        })
-    # Ketu is opposite the True Node.
-    ketu_lon = norm360(longitudes["राहु (True)"] + 180)
-    nak, pada, _, _ = nakshatra_info(ketu_lon)
-    out.append({
-        "ग्रह": "केतु",
-        "राशि": sign_name(ketu_lon),
-        "अंश": dms(deg_in_sign(ketu_lon)),
-        "निरयन देशांतर°": round(ketu_lon, 6),
-        "नक्षत्र": nak,
-        "पाद": pada,
-        "गति°/दिन": None,
-        "वक्री": "हाँ (परंपरागत)"
-    })
-    longitudes["केतु"] = ketu_lon
-    return out, longitudes
+        out.append({"ग्रह": name, "राशि": sign_name(lon), "अंश": dms(deg_in_sign(lon)), "निरयन देशांतर°": round(lon, 6), "नक्षत्र": nak, "पाद": pada, "गति°/दिन": round(xx[3], 6), "वक्री": "हाँ" if xx[3] < 0 else "नहीं"})
+    ketu = norm360(longs["राहु (True)"] + 180); nak, pada, _, _ = nakshatra_info(ketu); longs["केतु"] = ketu
+    out.append({"ग्रह": "केतु", "राशि": sign_name(ketu), "अंश": dms(deg_in_sign(ketu)), "निरयन देशांतर°": round(ketu, 6), "नक्षत्र": nak, "पाद": pada, "गति°/दिन": None, "वक्री": "हाँ (परंपरागत)"})
+    return out, longs
 
 def get_ascendant(jd_ut, lat, lon):
-    # Whole-sign chart is used for the first release; ascendant is computed sidereally.
-    cusps, ascmc = swe.houses_ex(jd_ut, lat, lon, b'W', swe.FLG_SIDEREAL)
+    _, ascmc = swe.houses_ex(jd_ut, lat, lon, b'W', swe.FLG_SIDEREAL)
     return norm360(ascmc[0])
 
-def vimshottari_birth_sequence(moon_lon, birth_utc):
-    nak, pada, nak_idx, fraction_elapsed = nakshatra_info(moon_lon)
+def build_dasha_tree(moon_lon, birth_utc):
+    """Build Vimshottari periods, clipping the birth Mahadasha/Antardasha at birth."""
+    _, _, nak_idx, frac_elapsed = nakshatra_info(moon_lon)
     first_lord = DASHA_LORDS[nak_idx % 9]
-    start_index = DASHA_LORDS.index(first_lord)
-    remaining_fraction = 1.0 - fraction_elapsed
-    first_balance = DASHA_YEARS[first_lord] * remaining_fraction
-    days_per_year = 365.2425
-    rows = []
-    cursor = birth_utc
+    first_idx = DASHA_LORDS.index(first_lord)
+    balance = DASHA_YEARS[first_lord] * (1 - frac_elapsed)
+    elapsed_first_md = DASHA_YEARS[first_lord] - balance
+    md_rows, ad_map, pd_map = [], {}, {}
+    md_cursor = birth_utc
     for i in range(9):
-        lord = DASHA_LORDS[(start_index + i) % 9]
-        years = first_balance if i == 0 else DASHA_YEARS[lord]
-        end = cursor + timedelta(days=years * days_per_year)
-        rows.append({
-            "महादशा": lord,
-            "अवधि (वर्ष)": round(years, 3),
-            "आरंभ (UTC)": cursor.strftime("%d-%m-%Y"),
-            "समाप्ति (UTC)": end.strftime("%d-%m-%Y")
-        })
-        cursor = end
-    return nak, pada, rows
+        md = DASHA_LORDS[(first_idx + i) % 9]
+        md_years = balance if i == 0 else DASHA_YEARS[md]
+        md_end = md_cursor + timedelta(days=md_years * DAYS_PER_YEAR)
+        md_rows.append({"महादशा": md, "अवधि (वर्ष)": round(md_years, 4), "आरंभ": md_cursor, "समाप्ति": md_end})
 
-def current_dasha(rows, now_utc):
-    for row in rows:
-        start = datetime.strptime(row["आरंभ (UTC)"], "%d-%m-%Y").replace(tzinfo=timezone.utc)
-        end = datetime.strptime(row["समाप्ति (UTC)"], "%d-%m-%Y").replace(tzinfo=timezone.utc)
-        if start <= now_utc < end:
-            return row["महादशा"]
-    return "दिए गए पहले चक्र में नहीं"
+        # For the birth MD, reconstruct its nominal start to locate the running AD.
+        nominal_md_start = birth_utc - timedelta(days=elapsed_first_md * DAYS_PER_YEAR) if i == 0 else md_cursor
+        ad_rows = []
+        ad_cursor = nominal_md_start
+        ad_start_idx = DASHA_LORDS.index(md)
+        for j in range(9):
+            ad = DASHA_LORDS[(ad_start_idx + j) % 9]
+            full_ad_years = DASHA_YEARS[md] * DASHA_YEARS[ad] / 120.0
+            ad_end = ad_cursor + timedelta(days=full_ad_years * DAYS_PER_YEAR)
+            visible_start = max(ad_cursor, birth_utc) if i == 0 else ad_cursor
+            if ad_end > visible_start:
+                ad_rows.append({"अंतर्दशा": ad, "अवधि (वर्ष)": (ad_end-visible_start).total_seconds()/(DAYS_PER_YEAR*86400), "आरंभ": visible_start, "समाप्ति": ad_end})
 
-def make_whole_sign_table(asc_lon, longitudes, divisional=False):
-    asc_sign = int(norm360(asc_lon) // 30)
-    rows = []
-    for name, lon in longitudes.items():
-        target_sign = navamsa_sign(lon) if divisional else int(norm360(lon) // 30)
-        lagna_sign = navamsa_sign(asc_lon) if divisional else asc_sign
-        house = (target_sign - lagna_sign) % 12 + 1
-        rows.append({"ग्रह": name, "राशि": SIGNS[target_sign], "भाव (पूर्ण राशि)": house})
-    return pd.DataFrame(rows).sort_values(["भाव (पूर्ण राशि)", "ग्रह"])
+            # Generate full Pratyantardasha cycle, clipping only the period active at birth.
+            pd_rows = []
+            pd_cursor = ad_cursor
+            pd_start_idx = DASHA_LORDS.index(ad)
+            for k in range(9):
+                pd = DASHA_LORDS[(pd_start_idx + k) % 9]
+                pd_years = full_ad_years * DASHA_YEARS[pd] / 120.0
+                pd_end = pd_cursor + timedelta(days=pd_years * DAYS_PER_YEAR)
+                pd_visible_start = max(pd_cursor, birth_utc) if i == 0 else pd_cursor
+                if pd_end > pd_visible_start:
+                    pd_rows.append({"प्रत्यंतर": pd, "अवधि (वर्ष)": (pd_end-pd_visible_start).total_seconds()/(DAYS_PER_YEAR*86400), "आरंभ": pd_visible_start, "समाप्ति": pd_end})
+                pd_cursor = pd_end
+            pd_map[(md, ad)] = pd_rows
+            ad_cursor = ad_end
+        ad_map[md] = ad_rows
+        md_cursor = md_end
+    return md_rows, ad_map, pd_map
 
-def chart_grid(asc_lon, longitudes, divisional=False):
-    asc_sign = navamsa_sign(asc_lon) if divisional else int(norm360(asc_lon) // 30)
+def fmt_date(dt): return dt.astimezone(timezone.utc).strftime("%d-%m-%Y")
+
+def chart_positions(asc_lon, longitudes, division):
+    asc_sign = divisional_sign(asc_lon, division)
     houses = {i: [] for i in range(1, 13)}
     for name, lon in longitudes.items():
-        s = navamsa_sign(lon) if divisional else int(norm360(lon) // 30)
-        h = (s - asc_sign) % 12 + 1
+        s = divisional_sign(lon, division); h = (s - asc_sign) % 12 + 1
         houses[h].append(name)
-    cols = st.columns(4)
-    order = [1, 2, 3, 4, 12, None, None, 5, 11, 10, 9, 8]  # readable house list, not a traditional diamond chart
-    for idx, h in enumerate(order):
-        with cols[idx % 4]:
-            if h is None:
-                st.empty()
-            else:
-                st.markdown(f"**भाव {h} · {SIGNS[(asc_sign + h - 1) % 12]}**")
-                st.caption(", ".join(houses[h]) if houses[h] else "—")
+    return asc_sign, houses
 
-st.markdown("""
-<style>
-.block-container {padding-top: 1.5rem; max-width: 1200px;}
-.hero {padding: 1.2rem; border-radius: 16px; background: linear-gradient(120deg,#101a35,#263e69); color: white;}
-.small-note {font-size: .86rem; color: #777;}
-</style>
-""", unsafe_allow_html=True)
+def draw_north_chart(asc_sign, houses, title):
+    fig, ax = plt.subplots(figsize=(6, 6)); ax.set_xlim(0, 100); ax.set_ylim(0, 100); ax.set_aspect('equal'); ax.axis('off')
+    ax.add_patch(Polygon([(5,5),(95,5),(95,95),(5,95)], fill=False, linewidth=2))
+    ax.plot([5,95],[5,95], linewidth=1.4); ax.plot([5,95],[95,5], linewidth=1.4)
+    ax.plot([50,5],[95,50], linewidth=1.4); ax.plot([5,50],[50,5], linewidth=1.4)
+    ax.plot([50,95],[5,50], linewidth=1.4); ax.plot([95,50],[50,95], linewidth=1.4)
+    # Cell centers for houses 1..12 in a traditional North-Indian diamond layout.
+    centers = {1:(50,77),2:(27,88),3:(12,66),4:(27,50),5:(12,34),6:(27,12),7:(50,23),8:(73,12),9:(88,34),10:(73,50),11:(88,66),12:(73,88)}
+    for h, (x,y) in centers.items():
+        sign = SIGNS[(asc_sign + h - 1) % 12]
+        planets = ", ".join(houses[h]) if houses[h] else "—"
+        ax.text(x,y+5,f"{h} · {sign}",ha='center',va='center',fontsize=8,fontweight='bold')
+        ax.text(x,y-3,planets,ha='center',va='center',fontsize=7,wrap=True)
+    ax.set_title(title, fontsize=13, pad=12)
+    fig.tight_layout(); return fig
 
-st.markdown('<div class="hero"><h1>🪐 HK Vedic Astrology Engine</h1><p>वैदिक ज्योतिष · जन्म कुंडली · नवांश · विंशोत्तरी दशा</p></div>', unsafe_allow_html=True)
-st.caption("प्रारंभिक संस्करण 0.1 · गणना-आधारित अध्ययन उपकरण · परिणामों को विशेषज्ञ/पंचांग से सत्यापित करें")
+st.markdown("""<style>.block-container{padding-top:1.3rem;max-width:1250px}.hero{padding:1.1rem;border-radius:16px;background:linear-gradient(120deg,#101a35,#263e69);color:white}</style>""", unsafe_allow_html=True)
+st.markdown('<div class="hero"><h1>🪐 HK Vedic Astrology Engine</h1><p>Version 2 · D1 · D9 · D7 · D10 · D12 · Vimshottari Dasha</p></div>', unsafe_allow_html=True)
+st.caption("गणना-आधारित अध्ययन उपकरण · परिणामों को विश्वसनीय पंचांग/विशेषज्ञ से सत्यापित करें")
 
 with st.sidebar:
     st.header("जन्म विवरण")
     person = st.text_input("नाम (वैकल्पिक)", value="")
-    birth_date = st.date_input("जन्म तारीख", value=datetime(2000, 1, 1).date(), min_value=datetime(1800,1,1).date(), max_value=datetime.now().date())
-    birth_time = st.time_input("जन्म समय", value=datetime.strptime("12:00", "%H:%M").time())
-    tz_name = st.text_input("समय क्षेत्र (IANA)", value="Asia/Kolkata", help="भारत के लिए Asia/Kolkata")
+    birth_date = st.date_input("जन्म तारीख", value=datetime(2000,1,1).date(), min_value=datetime(1800,1,1).date(), max_value=datetime.now().date())
+    birth_time = st.time_input("जन्म समय", value=datetime.strptime("12:00","%H:%M").time())
+    tz_name = st.text_input("समय क्षेत्र (IANA)", value="Asia/Kolkata")
     place = st.text_input("जन्म स्थान", value="New Delhi, India (sample location)")
     lat = st.number_input("अक्षांश (Latitude)", value=28.6139, min_value=-90.0, max_value=90.0, format="%.6f")
     lon = st.number_input("देशांतर (Longitude)", value=77.2090, min_value=-180.0, max_value=180.0, format="%.6f")
-    st.caption("स्थान के निर्देशांक मानचित्र/विश्वसनीय स्रोत से जाँचें।")
+    st.caption("डिफॉल्ट निर्देशांक नमूना हैं; वास्तविक स्थान के अनुसार बदलें।")
     calculate = st.button("कुंडली गणना करें", type="primary", use_container_width=True)
 
-st.info("यह संस्करण Lahiri अयनांश, True Node और Whole Sign भाव-पद्धति का उपयोग करता है। जन्म समय और निर्देशांक की शुद्धता परिणामों के लिए आवश्यक है।")
-
+st.info("Lahiri अयनांश · True Rahu/Ketu · Whole-sign भाव। सही जन्म समय, समय क्षेत्र और निर्देशांक आवश्यक हैं।")
 if calculate:
     try:
-        tz = ZoneInfo(tz_name.strip())
-        local_dt = datetime.combine(birth_date, birth_time).replace(tzinfo=tz)
-        utc_dt = local_dt.astimezone(timezone.utc)
-        hour_decimal = utc_dt.hour + utc_dt.minute / 60 + utc_dt.second / 3600
-        jd_ut = swe.julday(utc_dt.year, utc_dt.month, utc_dt.day, hour_decimal, swe.GREG_CAL)
-
-        rows, longs = get_positions(jd_ut)
-        asc = get_ascendant(jd_ut, lat, lon)
-        moon = longs["चंद्र"]
-        nak, pada, dasha_rows = vimshottari_birth_sequence(moon, utc_dt)
-
-        st.session_state["calc"] = {
-            "person": person, "birth": local_dt.strftime("%d-%m-%Y %H:%M %Z"),
-            "place": place, "lat": lat, "lon": lon, "rows": rows,
-            "longitudes": longs, "asc": asc, "nak": nak, "pada": pada,
-            "dasha": dasha_rows, "utc": utc_dt.isoformat()
-        }
+        tz = ZoneInfo(tz_name.strip()); local_dt = datetime.combine(birth_date,birth_time).replace(tzinfo=tz); utc_dt = local_dt.astimezone(timezone.utc)
+        jd_ut = swe.julday(utc_dt.year,utc_dt.month,utc_dt.day,utc_dt.hour+utc_dt.minute/60+utc_dt.second/3600,swe.GREG_CAL)
+        rows, longs = get_positions(jd_ut); asc = get_ascendant(jd_ut,lat,lon)
+        md_rows, ad_map, pd_map = build_dasha_tree(longs["चंद्र"],utc_dt)
+        st.session_state["calc_v2"] = {"person":person,"birth":local_dt,"place":place,"rows":rows,"longitudes":longs,"asc":asc,"md":md_rows,"ad":ad_map,"pd":pd_map}
     except ZoneInfoNotFoundError:
         st.error("समय क्षेत्र पहचान में नहीं आया। भारत के लिए Asia/Kolkata लिखें।")
     except Exception as e:
         st.error(f"गणना में त्रुटि: {e}")
         st.exception(e)
 
-if "calc" in st.session_state:
-    data = st.session_state["calc"]
-    st.divider()
+if "calc_v2" in st.session_state:
+    data=st.session_state["calc_v2"]
     st.subheader("जन्म कुंडली सारांश")
-    a, b, c = st.columns(3)
-    a.metric("लग्न राशि", sign_name(data["asc"]))
-    b.metric("चंद्र राशि", sign_name(data["longitudes"]["चंद्र"]))
-    c.metric("जन्म नक्षत्र", data["nak"])
-    st.write(f"**जन्म विवरण:** {data['birth']} · {data['place']}")
-    st.write(f"**लग्न अंश:** {dms(deg_in_sign(data['asc']))} · **नक्षत्र पाद:** {data['pada']}")
-
-    tab1, tab2, tab3, tab4 = st.tabs(["ग्रह स्थिति", "D1 जन्म कुंडली", "D9 नवांश", "विंशोत्तरी दशा"])
-    with tab1:
-        st.dataframe(pd.DataFrame(data["rows"]), use_container_width=True, hide_index=True)
-        st.download_button("ग्रह स्थिति CSV डाउनलोड करें",
-                           pd.DataFrame(data["rows"]).to_csv(index=False).encode("utf-8-sig"),
-                           file_name="hk_graha_positions.csv", mime="text/csv")
-    with tab2:
-        st.markdown("### D1 – राशि आधारित भाव")
-        st.caption("यह दृश्य 12 भावों की सूची है; पारंपरिक उत्तर भारतीय हीरे के आकार का चार्ट नहीं।")
-        chart_grid(data["asc"], data["longitudes"], divisional=False)
-        st.dataframe(make_whole_sign_table(data["asc"], data["longitudes"]), use_container_width=True, hide_index=True)
-    with tab3:
-        st.markdown("### D9 – नवांश")
-        st.caption("नवांश राशि की गणना ग्रहों के निरयन देशांतर से की गई है।")
-        nav_asc = navamsa_sign(data["asc"]) * 30
-        chart_grid(data["asc"], data["longitudes"], divisional=True)
-        st.dataframe(make_whole_sign_table(data["asc"], data["longitudes"], divisional=True), use_container_width=True, hide_index=True)
-    with tab4:
-        st.markdown("### विंशोत्तरी महादशा")
-        st.write(f"जन्म नक्षत्र: **{data['nak']}**, पाद **{data['pada']}**")
-        st.dataframe(pd.DataFrame(data["dasha"]), use_container_width=True, hide_index=True)
-        now = datetime.now(timezone.utc)
-        st.info("वर्तमान महादशा (पहले 120-वर्षीय चक्र में अनुमानित): " + current_dasha(data["dasha"], now))
-        st.caption("यह प्रारंभिक महादशा-क्रम है। अंतर्दशा/प्रत्यंतर दशा और सूक्ष्म समय-गणना अगले संस्करण में जोड़ी जाएगी।")
-
-    st.divider()
-    st.subheader("व्याख्या की सीमाएँ")
-    st.warning(
-        "यह संस्करण गणना और डेटा प्रदर्शन का शुरुआती आधार है। यह अभी पूर्ण फलादेश इंजन नहीं है। "
-        "D10, अष्टकवर्ग, षड्बल, अंतर्दशा, योगों की शर्त-आधारित जाँच और PDF रिपोर्ट अगले चरणों में जोड़ी जाएँगी। "
-        "ज्योतिष पारंपरिक मान्यता है, वैज्ञानिक रूप से प्रमाणित भविष्यवाणी नहीं।"
-    )
+    c1,c2,c3=st.columns(3); c1.metric("लग्न राशि",sign_name(data["asc"])); c2.metric("चंद्र राशि",sign_name(data["longitudes"]["चंद्र"])); c3.metric("जन्म नक्षत्र",nakshatra_info(data["longitudes"]["चंद्र"])[0])
+    st.write(f"**जन्म विवरण:** {data['birth'].strftime('%d-%m-%Y %H:%M %Z')} · {data['place']}")
+    tabs=st.tabs(["ग्रह स्थिति","D1","D9","D7","D10","D12","विंशोत्तरी दशा"])
+    with tabs[0]:
+        st.dataframe(pd.DataFrame(data["rows"]),use_container_width=True,hide_index=True)
+        st.download_button("ग्रह स्थिति CSV डाउनलोड",pd.DataFrame(data["rows"]).to_csv(index=False).encode("utf-8-sig"),"hk_graha_positions_v2.csv","text/csv")
+    for tab, div, label in [(tabs[1],1,"D1 – राशि कुंडली"),(tabs[2],9,"D9 – नवांश"),(tabs[3],7,"D7 – सप्तांश"),(tabs[4],10,"D10 – दशांश"),(tabs[5],12,"D12 – द्वादशांश")]:
+        with tab:
+            asc_sign, houses=chart_positions(data["asc"],data["longitudes"],div)
+            st.pyplot(draw_north_chart(asc_sign,houses,label),use_container_width=True)
+            detail=[]
+            for name,plon in data["longitudes"].items():
+                s=divisional_sign(plon,div); h=(s-asc_sign)%12+1
+                detail.append({"ग्रह":name,"वर्ग राशि":SIGNS[s],"भाव":h})
+            st.dataframe(pd.DataFrame(detail).sort_values(["भाव","ग्रह"]),use_container_width=True,hide_index=True)
+    with tabs[6]:
+        md_df=pd.DataFrame([{"महादशा":r["महादशा"],"अवधि (वर्ष)":round(r["अवधि (वर्ष)"],4),"आरंभ (UTC)":fmt_date(r["आरंभ"]),"समाप्ति (UTC)":fmt_date(r["समाप्ति"])} for r in data["md"]])
+        st.markdown("#### महादशा"); st.dataframe(md_df,use_container_width=True,hide_index=True)
+        md_names=[r["महादशा"] for r in data["md"]]
+        selected_md=st.selectbox("अंतर्दशा देखने के लिए महादशा चुनें",md_names)
+        ad_rows=data["ad"][selected_md]
+        st.markdown(f"#### {selected_md} महादशा की अंतर्दशाएँ")
+        ad_df=pd.DataFrame([{"अंतर्दशा":r["अंतर्दशा"],"अवधि (वर्ष)":round(r["अवधि (वर्ष)"],5),"आरंभ (UTC)":fmt_date(r["आरंभ"]),"समाप्ति (UTC)":fmt_date(r["समाप्ति"])} for r in ad_rows])
+        st.dataframe(ad_df,use_container_width=True,hide_index=True)
+        selected_ad=st.selectbox("प्रत्यंतर दशा देखने के लिए अंतर्दशा चुनें",[r["अंतर्दशा"] for r in ad_rows],key="selected_ad_v2")
+        st.markdown(f"#### {selected_md}-{selected_ad} प्रत्यंतर दशाएँ")
+        pd_df=pd.DataFrame([{"प्रत्यंतर":r["प्रत्यंतर"],"अवधि (वर्ष)":round(r["अवधि (वर्ष)"],6),"आरंभ (UTC)":fmt_date(r["आरंभ"]),"समाप्ति (UTC)":fmt_date(r["समाप्ति"])} for r in data["pd"][(selected_md,selected_ad)]])
+        st.dataframe(pd_df,use_container_width=True,hide_index=True)
+        st.caption("दशा अवधि के लिए 365.2425 दिन/वर्ष का गणितीय मान लिया गया है; विभिन्न परंपराओं/सॉफ्टवेयर में सूक्ष्म अंतर हो सकते हैं।")
+    st.divider(); st.caption("यह शैक्षिक/अनुसंधान उपकरण है। ज्योतिष पारंपरिक मान्यता है, वैज्ञानिक रूप से प्रमाणित भविष्यवाणी नहीं। इसे निश्चित जीवन-निर्णयों का आधार न बनाएँ।")
 else:
     st.markdown("### शुरुआत कैसे करें")
-    st.write("बाईं ओर जन्म तारीख, समय, समय क्षेत्र और जन्म स्थान के निर्देशांक भरें, फिर **कुंडली गणना करें** दबाएँ।")
-    st.write("डिफॉल्ट निर्देशांक केवल नमूना स्थान (New Delhi) के हैं; वास्तविक जन्म स्थान के अनुसार इन्हें बदलें।")
+    st.write("बाईं ओर जन्म तारीख, समय, समय क्षेत्र और निर्देशांक भरें, फिर **कुंडली गणना करें** दबाएँ। पहले नमूना डेटा से जाँचें।")
