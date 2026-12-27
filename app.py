@@ -6,7 +6,7 @@ from matplotlib.patches import Polygon
 from datetime import datetime, timedelta, timezone
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
-st.set_page_config(page_title="HK Vedic Astrology Engine V2", page_icon="🪐", layout="wide")
+st.set_page_config(page_title="HK Vedic Astrology Engine V3", page_icon="🪐", layout="wide")
 
 SIGNS = ["मेष", "वृषभ", "मिथुन", "कर्क", "सिंह", "कन्या", "तुला", "वृश्चिक", "धनु", "मकर", "कुंभ", "मीन"]
 NAKSHATRAS = ["अश्विनी", "भरणी", "कृत्तिका", "रोहिणी", "मृगशिरा", "आर्द्रा", "पुनर्वसु", "पुष्य", "आश्लेषा", "मघा", "पूर्वा फाल्गुनी", "उत्तरा फाल्गुनी", "हस्त", "चित्रा", "स्वाती", "विशाखा", "अनुराधा", "ज्येष्ठा", "मूल", "पूर्वाषाढ़ा", "उत्तराषाढ़ा", "श्रवण", "धनिष्ठा", "शतभिषा", "पूर्वाभाद्रपद", "उत्तराभाद्रपद", "रेवती"]
@@ -112,6 +112,79 @@ def build_dasha_tree(moon_lon, birth_utc):
 
 def fmt_date(dt): return dt.astimezone(timezone.utc).strftime("%d-%m-%Y")
 
+SIGN_TRAITS = {
+    "मेष": "पहल, ऊर्जा और सीधे ढंग से काम करने की परंपरागत प्रवृत्ति",
+    "वृषभ": "स्थिरता, धैर्य और व्यावहारिकता",
+    "मिथुन": "जिज्ञासा, संवाद और सीखने की प्रवृत्ति",
+    "कर्क": "संवेदनशीलता, देखभाल और भावनात्मक जुड़ाव",
+    "सिंह": "आत्म-अभिव्यक्ति, नेतृत्व और रचनात्मकता",
+    "कन्या": "विश्लेषण, व्यवस्था और सूक्ष्म निरीक्षण",
+    "तुला": "संतुलन, सहयोग और संबंधों में सामंजस्य",
+    "वृश्चिक": "गहराई, दृढ़ता और शोधपरक दृष्टि",
+    "धनु": "ज्ञान, व्यापक दृष्टिकोण और सीखने की चाह",
+    "मकर": "अनुशासन, धैर्य और लक्ष्य-केंद्रितता",
+    "कुंभ": "नवीन विचार, समूह-भावना और स्वतंत्र सोच",
+    "मीन": "कल्पनाशीलता, सहानुभूति और अंतर्मुखी चिंतन",
+}
+PLANET_THEMES = {
+    "सूर्य": "आत्मविश्वास, पहचान, नेतृत्व और जिम्मेदारी",
+    "चंद्र": "मन, भावनाएँ, आदतें और मानसिक सहजता",
+    "मंगल": "साहस, ऊर्जा, पहल और प्रतिस्पर्धा",
+    "बुध": "बुद्धि, संवाद, गणना और सीखना",
+    "गुरु": "ज्ञान, मार्गदर्शन, विस्तार और नैतिक दृष्टि",
+    "शुक्र": "कला, सौंदर्य, संबंध और सामंजस्य",
+    "शनि": "अनुशासन, धैर्य, सीमाएँ और दीर्घकालिक प्रयास",
+    "राहु (True)": "महत्त्वाकांक्षा, असामान्य रुचि और नए अनुभव",
+    "केतु": "अंतर्मुखता, विश्लेषण और वैराग्य की परंपरागत थीम",
+}
+HOUSE_THEMES = {
+    1: "स्वभाव, व्यक्तित्व और जीवन-दृष्टि", 2: "वाणी, परिवार और संसाधन", 3: "संचार, साहस और कौशल",
+    4: "घर, शिक्षा का आधार और आंतरिक सहजता", 5: "रचनात्मकता, अध्ययन और अभिव्यक्ति", 6: "दिनचर्या, सेवा और चुनौतियों से निपटना",
+    7: "साझेदारी और सहयोग", 8: "परिवर्तन, शोध और गहन अध्ययन", 9: "उच्च शिक्षा, सिद्धांत और व्यापक दृष्टि",
+    10: "कर्म, जिम्मेदारी और सार्वजनिक भूमिका", 11: "लक्ष्य, मित्र-वृत्त और सामूहिक प्रयास", 12: "एकांत, विश्राम और आत्मचिंतन",
+}
+
+def build_hindi_analysis(data):
+    """Transparent, deterministic interpretation from computed chart facts; no external AI/API."""
+    asc_sign = sign_name(data["asc"])
+    planet_house = {}
+    for name, plon in data["longitudes"].items():
+        house = (int(norm360(plon) // 30) - int(norm360(data["asc"]) // 30)) % 12 + 1
+        planet_house[name] = house
+    lines = []
+    lines.append("# HK Vedic Astrology Engine — हिंदी कुंडली विश्लेषण")
+    lines.append(f"लग्न राशि: {asc_sign} | चंद्र राशि: {sign_name(data['longitudes']['चंद्र'])} | जन्म नक्षत्र: {nakshatra_info(data['longitudes']['चंद्र'])[0]}")
+    lines.append("")
+    lines.append("## 1. लग्न का पारंपरिक संकेत")
+    lines.append(f"{asc_sign} लग्न के लिए पारंपरिक ज्योतिषीय साहित्य में {SIGN_TRAITS[asc_sign]} को प्रमुख विषय माना जाता है। इसे व्यक्तित्व का निश्चित वर्णन न समझें; वास्तविक व्यवहार अनुभव, परिवेश और चुनावों से भी बनता है।")
+    lines.append("")
+    lines.append("## 2. ग्रह-स्थिति के आधार पर विषय")
+    for name, plon in data["longitudes"].items():
+        house = planet_house[name]
+        lines.append(f"- **{name}** {sign_name(plon)} राशि में, {house}वें भाव में: {PLANET_THEMES[name]} का पारंपरिक संकेत; यह भाव {HOUSE_THEMES[house]} से जुड़ा है।")
+    lines.append("")
+    lines.append("## 3. विशेष ध्यान के क्षेत्र")
+    occupied = {}
+    for name, house in planet_house.items(): occupied.setdefault(house, []).append(name)
+    for house in sorted(occupied):
+        if len(occupied[house]) >= 2:
+            lines.append(f"- {house}वें भाव में {', '.join(occupied[house])} साथ स्थित हैं। पारंपरिक व्याख्या में {HOUSE_THEMES[house]} के विषयों पर अधिक ध्यान दिया जाता है।")
+    if not any(len(v) >= 2 for v in occupied.values()):
+        lines.append("- इस गणना में कोई ऐसा भाव नहीं मिला जिसमें दो या अधिक सूचीबद्ध ग्रह साथ हों।")
+    lines.append("")
+    lines.append("## 4. दशा को समझने का तरीका")
+    if data.get("md"):
+        current = data["md"][0]
+        lines.append(f"जन्म के समय चल रही महादशा गणना के अनुसार **{current['महादशा']}** है। दशा-फल की विस्तृत व्याख्या के लिए महादशा स्वामी की राशि, भाव, दृष्टि और संबंधित अंतर्दशा को साथ देखना चाहिए। यह मॉड्यूल अभी निश्चित घटना या तारीख की भविष्यवाणी नहीं करता।")
+    lines.append("")
+    lines.append("## 5. संतुलित निष्कर्ष")
+    lines.append("यह रिपोर्ट ग्रहों की गणितीय स्थिति से जुड़े पारंपरिक ज्योतिषीय विषयों का शैक्षिक सारांश है। इसे स्वास्थ्य, शिक्षा, धन, विवाह या करियर के बड़े निर्णयों का अकेला आधार न बनाएँ। कोई भी ग्रह किसी परिणाम की गारंटी नहीं देता।")
+    lines.append("")
+    lines.append("### पद्धति और सीमा")
+    lines.append("यह संस्करण नियम-आधारित हिंदी व्याख्या बनाता है; यह बाहरी जनरेटिव AI सेवा से नहीं जुड़ता और कोई API key नहीं माँगता। ग्रहों/भावों की गणना और व्याख्या की परंपराएँ सॉफ्टवेयर के अनुसार बदल सकती हैं।")
+    return "\n".join(lines)
+
+
 def chart_positions(asc_lon, longitudes, division):
     asc_sign = divisional_sign(asc_lon, division)
     houses = {i: [] for i in range(1, 13)}
@@ -137,7 +210,7 @@ def draw_north_chart(asc_sign, houses, title):
     fig.tight_layout(); return fig
 
 st.markdown("""<style>.block-container{padding-top:1.3rem;max-width:1250px}.hero{padding:1.1rem;border-radius:16px;background:linear-gradient(120deg,#101a35,#263e69);color:white}</style>""", unsafe_allow_html=True)
-st.markdown('<div class="hero"><h1>🪐 HK Vedic Astrology Engine</h1><p>Version 2 · D1 · D9 · D7 · D10 · D12 · Vimshottari Dasha</p></div>', unsafe_allow_html=True)
+st.markdown('<div class="hero"><h1>🪐 HK Vedic Astrology Engine</h1><p>Version 3 · D1 · D9 · D7 · D10 · D12 · Vimshottari Dasha · हिंदी विश्लेषण</p></div>', unsafe_allow_html=True)
 st.caption("गणना-आधारित अध्ययन उपकरण · परिणामों को विश्वसनीय पंचांग/विशेषज्ञ से सत्यापित करें")
 
 with st.sidebar:
@@ -159,19 +232,19 @@ if calculate:
         jd_ut = swe.julday(utc_dt.year,utc_dt.month,utc_dt.day,utc_dt.hour+utc_dt.minute/60+utc_dt.second/3600,swe.GREG_CAL)
         rows, longs = get_positions(jd_ut); asc = get_ascendant(jd_ut,lat,lon)
         md_rows, ad_map, pd_map = build_dasha_tree(longs["चंद्र"],utc_dt)
-        st.session_state["calc_v2"] = {"person":person,"birth":local_dt,"place":place,"rows":rows,"longitudes":longs,"asc":asc,"md":md_rows,"ad":ad_map,"pd":pd_map}
+        st.session_state["calc_v3"] = {"person":person,"birth":local_dt,"place":place,"rows":rows,"longitudes":longs,"asc":asc,"md":md_rows,"ad":ad_map,"pd":pd_map}
     except ZoneInfoNotFoundError:
         st.error("समय क्षेत्र पहचान में नहीं आया। भारत के लिए Asia/Kolkata लिखें।")
     except Exception as e:
         st.error(f"गणना में त्रुटि: {e}")
         st.exception(e)
 
-if "calc_v2" in st.session_state:
-    data=st.session_state["calc_v2"]
+if "calc_v3" in st.session_state:
+    data=st.session_state["calc_v3"]
     st.subheader("जन्म कुंडली सारांश")
     c1,c2,c3=st.columns(3); c1.metric("लग्न राशि",sign_name(data["asc"])); c2.metric("चंद्र राशि",sign_name(data["longitudes"]["चंद्र"])); c3.metric("जन्म नक्षत्र",nakshatra_info(data["longitudes"]["चंद्र"])[0])
     st.write(f"**जन्म विवरण:** {data['birth'].strftime('%d-%m-%Y %H:%M %Z')} · {data['place']}")
-    tabs=st.tabs(["ग्रह स्थिति","D1","D9","D7","D10","D12","विंशोत्तरी दशा"])
+    tabs=st.tabs(["ग्रह स्थिति","D1","D9","D7","D10","D12","विंशोत्तरी दशा","हिंदी विश्लेषण"])
     with tabs[0]:
         st.dataframe(pd.DataFrame(data["rows"]),use_container_width=True,hide_index=True)
         st.download_button("ग्रह स्थिति CSV डाउनलोड",pd.DataFrame(data["rows"]).to_csv(index=False).encode("utf-8-sig"),"hk_graha_positions_v2.csv","text/csv")
@@ -198,6 +271,12 @@ if "calc_v2" in st.session_state:
         pd_df=pd.DataFrame([{"प्रत्यंतर":r["प्रत्यंतर"],"अवधि (वर्ष)":round(r["अवधि (वर्ष)"],6),"आरंभ (UTC)":fmt_date(r["आरंभ"]),"समाप्ति (UTC)":fmt_date(r["समाप्ति"])} for r in data["pd"][(selected_md,selected_ad)]])
         st.dataframe(pd_df,use_container_width=True,hide_index=True)
         st.caption("दशा अवधि के लिए 365.2425 दिन/वर्ष का गणितीय मान लिया गया है; विभिन्न परंपराओं/सॉफ्टवेयर में सूक्ष्म अंतर हो सकते हैं।")
+    with tabs[7]:
+        st.subheader("🤖 हिंदी कुंडली विश्लेषण")
+        st.info("यह संस्करण कुंडली के गणना किए गए तथ्यों पर आधारित नियम-आधारित हिंदी व्याख्या देता है। यह बाहरी जनरेटिव AI सेवा नहीं है और API key की जरूरत नहीं है।")
+        report = build_hindi_analysis(data)
+        st.markdown(report)
+        st.download_button("हिंदी विश्लेषण डाउनलोड करें", report.encode("utf-8"), "hk_hindi_kundli_analysis_v3.md", "text/markdown", use_container_width=True)
     st.divider(); st.caption("यह शैक्षिक/अनुसंधान उपकरण है। ज्योतिष पारंपरिक मान्यता है, वैज्ञानिक रूप से प्रमाणित भविष्यवाणी नहीं। इसे निश्चित जीवन-निर्णयों का आधार न बनाएँ।")
 else:
     st.markdown("### शुरुआत कैसे करें")
